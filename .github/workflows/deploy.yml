@@ -1,0 +1,57 @@
+name: Build and Deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout App Repo
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build & Push Docker Image
+        run: |
+          TAG="sha-${GITHUB_SHA::7}"
+          IMAGE="ghcr.io/nethmine20/demo-app:${TAG}"
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE_TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Checkout Helm Repo
+        uses: actions/checkout@v4
+        with:
+          repository: NethminE20/demo-helm
+          token: ${{ secrets.HELM_REPO_PAT }}
+          path: helm-repo
+
+      - name: Bump image.tag in Helm Repo & Push
+        run: |
+          cd helm-repo
+          yq -i '.image.repository = "ghcr.io/nethmine20/demo-app"' values.yaml
+          yq -i ".image.tag = \"${IMAGE_TAG}\"" values.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore: bump demo-app image tag to ${IMAGE_TAG}"
+          git push origin main
+
+      - name: Trigger Argo CD Refresh & Sync
+        run: |
+          curl -sf -X GET "${{ secrets.ARGOCD_URL }}/api/v1/applications/demo-app?refresh=hard" \
+            -H "Authorization: Bearer ${{ secrets.ARGOCD_TOKEN }}" >/dev/null
+          curl -sf -X POST "${{ secrets.ARGOCD_URL }}/api/v1/applications/demo-app/sync" \
+            -H "Authorization: Bearer ${{ secrets.ARGOCD_TOKEN }}" \
+            -H "Content-Type: application/json" \
+            -d '{"prune": true}' >/dev/null
