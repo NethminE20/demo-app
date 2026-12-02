@@ -53,9 +53,11 @@ jobs:
 
       - name: Trigger Argo CD Refresh & Sync
         run: |
-          curl -sf -X GET "${{ secrets.ARGOCD_URL }}/api/v1/applications/demo-app?refresh=hard" \
+          ARGOCD_URL="${{ secrets.ARGOCD_URL }}"
+          ARGOCD_URL="${ARGOCD_URL%/}"
+          curl -sS --fail-with-body -X GET "${ARGOCD_URL}/api/v1/applications/demo-app?refresh=hard" \
             -H "Authorization: Bearer ${{ secrets.ARGOCD_TOKEN }}" >/dev/null
-          curl -sf -X POST "${{ secrets.ARGOCD_URL }}/api/v1/applications/demo-app/sync" \
+          curl -sS --fail-with-body -X POST "${ARGOCD_URL}/api/v1/applications/demo-app/sync" \
             -H "Authorization: Bearer ${{ secrets.ARGOCD_TOKEN }}" \
             -H "Content-Type: application/json" \
             -d '{"prune": true}' >/dev/null
